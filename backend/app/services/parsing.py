@@ -1,26 +1,94 @@
+import io
 import re
 from pathlib import Path
-from pypdf import PdfReader
+
 from docx import Document
+from PIL import Image
+from pypdf import PdfReader
 
-def extract_upload(filename,data):
- ext=Path(filename or '').suffix.lower()
- if ext=='.pdf':
-  p=Path('_upload.pdf'); p.write_bytes(data)
-  try:return '\n'.join((x.extract_text() or '') for x in PdfReader(str(p)).pages)
-  finally:p.unlink(missing_ok=True)
- if ext=='.docx':
-  p=Path('_upload.docx'); p.write_bytes(data)
-  try:return '\n'.join(x.text for x in Document(str(p)).paragraphs)
-  finally:p.unlink(missing_ok=True)
- return data.decode('utf-8','ignore')
 
-def chunks(text,size=900,overlap=120):
- text=re.sub(r'\s+',' ',text).strip(); out=[]; i=0
- while i<len(text): out.append(text[i:i+size]); i+=size-overlap
- return out
+def _ocr_image(data):
+    """Extract text from an image. Requires the Tesseract binary on PATH."""
+    try:
+        import pytesseract
+        return pytesseract.image_to_string(Image.open(io.BytesIO(data)))
+    except ImportError as exc:
+        raise RuntimeError("Image OCR requires pytesseract and the Tesseract OCR application.") from exc
+    except Exception as exc:
+        raise ValueError("The image could not be processed. Use a PNG or JPEG image.") from exc
+
+
+def _ocr_pdf(data):
+    """OCR scanned PDF pages using PyMuPDF and Tesseract."""
+    try:
+        import fitz
+        import pytesseract
+    except ImportError as exc:
+        raise RuntimeError("Scanned-PDF OCR requires PyMuPDF, pytesseract and the Tesseract OCR application.") from exc
+
+    text = []
+    with fitz.open(stream=data, filetype="pdf") as document:
+        for page in document:
+            pixmap = page.get_pixmap(matrix=fitz.Matrix(2, 2), alpha=False)
+            image = Image.open(io.BytesIO(pixmap.tobytes("png")))
+            text.append(pytesseract.image_to_string(image))
+    return "\n".join(text)
+
+
+def extract_upload_details(filename, data):
+    """Extract text from digital documents and OCR image/scanned-document inputs."""
+    ext = Path(filename or "").suffix.lower()
+    if ext in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp"}:
+        return {"text": _ocr_image(data), "method": "ocr", "pages": 1}
+
+    if ext == ".pdf":
+        reader = PdfReader(io.BytesIO(data))
+        pages = [(page.extract_text() or "") for page in reader.pages]
+        text = "\n".join(pages).strip()
+        if len(re.sub(r"\s+", "", text)) >= 40:
+            return {"text": text, "method": "pdf-text", "pages": len(pages)}
+        ocr_text = _ocr_pdf(data).strip()
+        if ocr_text:
+            return {"text": ocr_text, "method": "scanned-pdf-ocr", "pages": len(pages)}
+        return {"text": text, "method": "pdf-text", "pages": len(pages)}
+
+    if ext == ".docx":
+        document = Document(io.BytesIO(data))
+        text = "\n".join(paragraph.text for paragraph in document.paragraphs)
+        return {"text": text, "method": "docx-text", "pages": None}
+
+    if ext == ".txt":
+        return {"text": data.decode("utf-8", "ignore"), "method": "plain-text", "pages": None}
+
+    raise ValueError("Unsupported file type. Upload PDF, DOCX, TXT, PNG or JPEG.")
+
+
+def extract_upload(filename, data):
+    return extract_upload_details(filename, data)["text"]
+
+
+def chunks(text, size=900, overlap=120):
+    text = re.sub(r"\s+", " ", text).strip()
+    if not text:
+        return []
+    out = []
+    step = size - overlap
+    for start in range(0, len(text), step):
+        out.append(text[start:start + size])
+        if start + size >= len(text):
+            break
+    return out
+
 
 def extract_requirements(job):
- skills=['python','sql','django','fastapi','machine learning','deep learning','tensorflow','pytorch','scikit-learn','pandas','numpy','rag','agentic ai','generative ai','llm','langchain','langgraph','hugging face','openai api','chromadb','docker','git','rest api','nlp','computer vision','aws','azure','gcp','postgresql','mongodb']
- low=job.lower(); found=[s for s in skills if s in low]
- return {'skills':found,'responsibilities':[x.strip() for x in re.split(r'[.;]',job) if len(x.strip())>30][:12]}
+    skills = [
+        "python", "sql", "django", "fastapi", "machine learning", "deep learning",
+        "tensorflow", "pytorch", "scikit-learn", "pandas", "numpy", "rag",
+        "agentic ai", "generative ai", "llm", "langchain", "langgraph",
+        "hugging face", "openai api", "chromadb", "docker", "git", "rest api",
+        "nlp", "computer vision", "aws", "azure", "gcp", "postgresql", "mongodb",
+    ]
+    low = job.lower()
+    found = [skill for skill in skills if skill in low]
+    responsibilities = [part.strip() for part in re.split(r"[.;]", job) if len(part.strip()) > 30][:12]
+    return {"skills": found, "responsibilities": responsibilities}
