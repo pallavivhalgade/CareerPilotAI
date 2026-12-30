@@ -5,7 +5,7 @@ from .parsing import extract_requirements
 
 def _skill_evidence(resume, skill):
     """Return resume sentences containing a whole-token skill mention."""
-    sentences = re.split(r"(?<=[.!?])\\s+|\\n+", resume)
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", resume)
     pattern = re.compile(
         r"(?<![a-z0-9])" + re.escape(skill) + r"(?![a-z0-9])",
         re.IGNORECASE,
