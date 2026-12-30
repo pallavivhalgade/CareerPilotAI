@@ -14,5 +14,15 @@ def test_chunks_empty_text():
 
 
 def test_requirements_extracts_genai_terms():
-    result = extract_requirements("Python, RAG, LangGraph and FastAPI experience")
-    assert {"python", "rag", "langgraph", "fastapi"}.issubset(set(result["skills"]))
+    result = extract_requirements(
+        "Python, RAG, LangGraph, FastAPI, prompt engineering, vector databases, OCR"
+    )
+    assert {
+        "python", "rag", "langgraph", "fastapi", "prompt engineering",
+        "vector databases", "ocr",
+    }.issubset(set(result["skills"]))
+
+
+def test_requirements_avoids_substring_false_positive():
+    result = extract_requirements("Experience managing cloud storage systems")
+    assert "rag" not in result["skills"]
