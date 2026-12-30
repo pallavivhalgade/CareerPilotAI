@@ -60,7 +60,7 @@ def extract_upload_details(filename, data):
     if ext == ".txt":
         return {"text": data.decode("utf-8", "ignore"), "method": "plain-text", "pages": None}
 
-    raise ValueError("Unsupported file type. Upload PDF, DOCX, TXT, PNG or JPEG.")
+    raise ValueError("Unsupported file type. Upload PDF, DOCX, TXT, PNG, JPEG, TIFF or BMP.")
 
 
 def extract_upload(filename, data):
@@ -81,14 +81,24 @@ def chunks(text, size=900, overlap=120):
 
 
 def extract_requirements(job):
+    # Use token boundaries so short terms such as "rag" do not match words like "storage".
     skills = [
         "python", "sql", "django", "fastapi", "machine learning", "deep learning",
         "tensorflow", "pytorch", "scikit-learn", "pandas", "numpy", "rag",
-        "agentic ai", "generative ai", "llm", "langchain", "langgraph",
-        "hugging face", "openai api", "chromadb", "docker", "git", "rest api",
-        "nlp", "computer vision", "aws", "azure", "gcp", "postgresql", "mongodb",
+        "agentic ai", "generative ai", "large language models", "llm", "langchain",
+        "langgraph", "hugging face", "openai api", "google gemini api", "gemini api",
+        "chromadb", "chroma", "faiss", "vector database", "vector databases",
+        "embeddings", "semantic search", "hybrid search", "reranking",
+        "prompt engineering", "docker", "git", "github", "rest api", "json",
+        "nlp", "computer vision", "ocr", "aws", "azure", "gcp", "postgresql", "mongodb",
+        "flask", "llamaindex", "llama index", "pymupdf", "tesseract",
     ]
     low = job.lower()
-    found = [skill for skill in skills if skill in low]
-    responsibilities = [part.strip() for part in re.split(r"[.;]", job) if len(part.strip()) > 30][:12]
+    found = [
+        skill for skill in skills
+        if re.search(r"(?<![a-z0-9])" + re.escape(skill) + r"(?![a-z0-9])", low)
+    ]
+    responsibilities = [
+        part.strip() for part in re.split(r"[.;]", job) if len(part.strip()) > 30
+    ][:12]
     return {"skills": found, "responsibilities": responsibilities}
