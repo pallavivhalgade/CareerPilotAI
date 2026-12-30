@@ -3,6 +3,7 @@ from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 from sentence_transformers import CrossEncoder
+from sentence_transformers import CrossEncoder
 
 from .parsing import chunks
 from ..config import settings
