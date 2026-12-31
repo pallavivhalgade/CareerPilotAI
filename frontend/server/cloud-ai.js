@@ -67,6 +67,12 @@ export function retrieve(query, passages, k=6) {
 }
 const providerKey = ()=>process.env.GROQ_API_KEY;
 const modelName = ()=>process.env.GROQ_MODEL || 'openai/gpt-oss-20b';
+const objectSchema=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const stringSchema={type:'string'};
+const daySchema=objectSchema({day:{type:'integer'},focus:stringSchema,why:stringSchema,tasks:{type:'array',items:stringSchema,minItems:2,maxItems:3},deliverable:stringSchema,interview_prompt:stringSchema});
+const planSchema={name:'career_plan',strict:true,schema:objectSchema({plan:{type:'array',items:daySchema,minItems:7,maxItems:7}})};
+const scoringSchema={name:'interview_evaluation',strict:true,schema:objectSchema({score:{type:'number'},correctness:{type:'number'},relevance:{type:'number'},completeness:{type:'number'},communication:{type:'number'},feedback:stringSchema,follow_up:stringSchema,next_question:stringSchema})};
+const strictModels=new Set(['openai/gpt-oss-20b','openai/gpt-oss-120b','qwen/qwen3.8-27b','meta-models/muse-spark-open']);
 async function requestProvider(endpoint, options={}) {
   if(!providerKey())throw new CloudError(503,'Cloud AI is not configured. Add the server-side Groq key.');
   let response;
@@ -89,10 +95,12 @@ export async function cloudReady() {
 }
 export async function groq(system,payload,structured=false) {
   const data=await requestProvider('/chat/completions',{method:'POST',body:JSON.stringify({
-    model:modelName(),messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(payload)}],temperature:.25,max_completion_tokens:structured?3000:1000,...(modelName().startsWith('openai/gpt-oss-')?{reasoning_effort:'low'}:{}),...(structured?{response_format:{type:'json_object'}}:{}),
+    model:modelName(),messages:[{role:'system',content:system},{role:'user',content:JSON.stringify(payload)}],temperature:.2,max_completion_tokens:structured?4500:1000,...(modelName().startsWith('openai/gpt-oss-')?{reasoning_effort:'low',reasoning_format:'hidden'}:{}),
+    ...(structured?{response_format:typeof structured==='object'&&strictModels.has(modelName())?{type:'json_schema',json_schema:structured}:{type:'json_object'}}:{}),
   })});
   const result=data.choices?.[0]?.message?.content;
   if(typeof result!=='string'||!result.trim())throw new CloudError(502,'The model did not return an answer.');
+  if(structured){if(data.choices?.[0]?.finish_reason==='length'||result.length>24000)throw new CloudError(502,'The model response exceeded the structured output limit. Try again.');return result.trim();}
   return result.trim().slice(0,12000);
 }
 function asJson(text) { try{return JSON.parse(text);}catch{throw new CloudError(502,'The AI returned an invalid response. Try again.');} }
@@ -137,7 +145,7 @@ export function createCloudAI({generate=groq,ready=cloudReady}={}) {
     if(path==='/analysis'){
       const match=ats(resume,job), gap={strong_skills:match.matched_skills,missing_skills:match.missing_skills,priority:match.missing_skills.slice(0,5)};
       const evidence=context(gap.priority.join(' ')+' career preparation '+job.slice(0,1000));
-      const parsed=asJson(await generate(safeInstruction+' Create a seven-day personalized learning plan. Return JSON object {"plan":[...]} with exactly seven days, numeric day, focus, why, tasks (2 or 3 strings), deliverable and interview_prompt.',{resume:resume.slice(0,12000),job:job.slice(0,12000),gap,evidence},true));
+      const parsed=asJson(await generate(safeInstruction+' Create a seven-day personalized learning plan. Return JSON object {"plan":[...]} with exactly seven days numbered 1 to 7, numeric day, focus, why, tasks (2 or 3 strings), deliverable and interview_prompt. Use concise nonempty strings, at most 20 words per field and per task.',{resume:resume.slice(0,12000),job:job.slice(0,12000),gap,evidence},planSchema));
       if(!validPlan(parsed.plan))throw new CloudError(502,'The model returned an invalid seven-day plan. Try again.');
       const plan=parsed.plan.map((d,i)=>({...d,day:i+1})), result={ats:match,gap,plan,plan_mode:'llm',verification:overlap(JSON.stringify(plan),evidence),retrieval_mode:'hosted_lexical_fusion'};
       const analysis_id=await store.saveAnalysis(owner,resume,job,result,match.score,Date.now()-clock);
@@ -162,7 +170,7 @@ export function createCloudAI({generate=groq,ready=cloudReady}={}) {
       const previous=JSON.parse(session.history_json||'[]'), question=previous.at(-1)?.question;
       if(!question||body.question!==question)throw new CloudError(409,'The interview question changed. Refresh the session.');
       const answer=input(body.answer,'interview answer',6000,1);
-      const parsed=asJson(await generate(safeInstruction+' Evaluate the response using numeric scores 0–100 for score, correctness, relevance, completeness, communication; string feedback, follow_up and next_question. Return a JSON object. Ask a specific non-repeating next_question.',{resume:session.resume_text.slice(0,12000),job:session.job_text.slice(0,12000),difficulty:session.difficulty,question,answer,history:previous.slice(-4)},true));
+      const parsed=asJson(await generate(safeInstruction+' Evaluate the response using numeric scores 0–100 for score, correctness, relevance, completeness, communication; string feedback, follow_up and next_question. Return a JSON object. Ask a specific non-repeating next_question.',{resume:session.resume_text.slice(0,12000),job:session.job_text.slice(0,12000),difficulty:session.difficulty,question,answer,history:previous.slice(-4)},scoringSchema));
       const evaluation=safeEvaluation(parsed), next_question=input(parsed.next_question,'next question',2000,1);
       const history=[...previous,{role:'candidate',question,answer,evaluation},{role:'interviewer',question:next_question}];
       const average=await store.updateInterview(owner,body.session_id,session.turns,history,evaluation.score,Date.now()-clock);

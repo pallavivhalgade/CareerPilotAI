@@ -30,7 +30,10 @@ async function request(path, method='GET', body, token) {
 async function expectStatus(path, status, method, body, token) {
   const started=Date.now();
   const result=await request(path,method,body,token);
-  if(result.status!==status)throw new Error(`${path}: expected HTTP ${status}, received ${result.status}`);
+  if(result.status!==status){
+    const detail=typeof result.data?.detail==='string'&&/^The (AI|model|cloud model) (returned|did not return|response exceeded|could not complete)/.test(result.data.detail)?' ('+result.data.detail+')':'';
+    throw new Error(`${path}: expected HTTP ${status}, received ${result.status}${detail}`);
+  }
   pass(path,`HTTP ${status}, ${Date.now()-started}ms`);
   return result.data;
 }
