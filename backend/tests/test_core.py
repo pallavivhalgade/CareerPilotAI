@@ -29,3 +29,17 @@ def test_retrieval_only_uses_the_current_users_notes(monkeypatch):
  found=rag.search('private project',k=5,owner='11')
  assert {d.page_content for d in found}=={own.page_content,public.page_content}
  assert store.filter=={'$or':[{'source':'built-in career knowledge'},{'owner':'11'}]}
+
+
+def test_retrieval_filters_spoofed_public_and_falls_back(monkeypatch):
+ own=Document(page_content='Python SQL project',metadata={'owner':'11','source':'upload:resume'})
+ spoof=Document(page_content='Private Python project',metadata={'owner':'22','source':'built-in career knowledge'})
+ public=Document(page_content='Shared Python tutorial',metadata={'source':'built-in career knowledge'})
+ class Store:
+  def similarity_search(self,query,k,filter): return [spoof,own,public]
+ class FailedRanker:
+  def predict(self,pairs): raise RuntimeError('Model offline')
+ monkeypatch.setattr(rag,'store',Store())
+ monkeypatch.setattr(rag,'docs',[own,spoof,public])
+ monkeypatch.setattr(rag,'reranker',FailedRanker())
+ assert {doc.page_content for doc in rag.search('Python',k=5,owner='11')}=={own.page_content,public.page_content}
