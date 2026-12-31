@@ -78,6 +78,13 @@ python -m pytest tests
 
 The full AI application still requires configured Ollama, Chroma, and embedding/reranker models. The Vercel preview does not automatically host these Python services.
 
+For deployment verification, the Python `/health` route reports database, retrieval, OCR, and Ollama model readiness independently. The Vercel account-only API correctly reports `auth: true, ai: false`; the workspace shows this distinction instead of claiming the AI server is connected.
+
+The API integration test uses an isolated temporary SQLite database, real Chroma and BM25 retrieval, and deterministic model doubles. It checks registration, login, upload, indexing, tenant isolation, resume analysis, interview scoring, and dashboard persistence. It is not a live model-quality test.
+
+The existing full AI stack requires an always-on or on-demand container host with adequate model RAM, a persistent Chroma volume, access to Ollama, and HTTPS. The full Torch/Chroma/OCR stack is not a small Vercel Function. To connect an authorized remote backend, configure `VITE_API_URL` in the frontend project, strong server-side `SECRET_KEY`, a compatible persistent backend database, allowed frontend CORS origins, and `OLLAMA_BASE_URL`. Verify the backend's `/health` reports `capabilities.ai: true` before promotion. Do not expose Ollama directly to the public internet.
+
+
 ## Tech Stack
 
 React · Vite · FastAPI · SQLite · Ollama · LangChain · LangGraph · ChromaDB · BM25

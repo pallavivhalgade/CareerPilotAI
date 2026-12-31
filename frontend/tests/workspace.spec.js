@@ -207,3 +207,19 @@ test('actual same-origin API proxy reaches the local backend', async ({ request 
   expect(response.ok()).toBeTruthy();
   expect((await response.json()).status).toBe('ok');
 });
+
+test('account-only health never reports the AI service connected', async ({ page }) => {
+  await page.route('**/api/health', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ status: 'ok', capabilities: { auth: true, ai: false } }),
+  }));
+  await page.goto('/');
+  await page.evaluate(() => {
+    localStorage.setItem('cp_token', 'test-session-token');
+    localStorage.setItem('cp_email', 'tester@example.com');
+  });
+  await page.goto('/#/workspace/overview');
+  await page.reload();
+  await expect(page.locator('.connection-note')).toContainText('Account service only');
+  await expect(page.getByRole('status').filter({hasText: /AI service is not connected/})).toBeVisible();
+});

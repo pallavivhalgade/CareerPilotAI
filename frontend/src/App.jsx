@@ -14,6 +14,7 @@ export default function App() {
   const [workspaceVisible, setWorkspaceVisible] = useState(() => Boolean(storageGet('cp_token') || readRoute()));
   const [active, setActive] = useState(() => readRoute() || 'overview');
   const [online, setOnline] = useState(null);
+  const [aiOnline, setAiOnline] = useState(null);
   const [dashboard, setDashboard] = useState(null);
   const [resume, setResume] = useState(() => readRoute() && !storageGet('cp_token') ? SAMPLE_RESUME : '');
   const [job, setJob] = useState(() => readRoute() && !storageGet('cp_token') ? SAMPLE_JOB : '');
@@ -74,8 +75,12 @@ export default function App() {
     setAuthError(''); setPassword(''); setShowPassword(false); setAuthMode(mode);
   };
   const checkConnection = useCallback(async () => {
-    try { const data = await request('/health', { timeout: 5000 }); setOnline(data.status === 'ok'); }
-    catch { setOnline(false); }
+    try {
+      const data = await request('/health', { timeout: 5000 });
+      const reachable = data.status === 'ok';
+      setOnline(reachable && data.capabilities?.auth !== false);
+      setAiOnline(reachable && data.capabilities?.ai !== false);
+    } catch { setOnline(false); setAiOnline(false); }
   }, []);
   useEffect(() => {
     checkConnection();
@@ -185,7 +190,7 @@ export default function App() {
       } catch (error) { setQuery(value); throw error; }
     });
   };
-  const model = { active, demo, email, online, dashboard: demo ? DEMO_DASHBOARD : dashboard, resume, job, result, difficulty, session, question, questionNumber, answer, feedback, messages, query, pending };
+  const model = { active, demo, email, online, aiOnline, dashboard: demo ? DEMO_DASHBOARD : dashboard, resume, job, result, difficulty, session, question, questionNumber, answer, feedback, messages, query, pending };
   const actions = { navigate, home, openAuth, logout, setResume, setJob, loadExample, upload, analyze, setDifficulty, startInterview, answerInterview, setAnswer, endInterview: () => { setSession(null); setAnswer(''); notify('Session ended. Every bit of practice counts.'); }, ask, setQuery, clearChat: () => { setMessages([]); setQuery(''); }, openCommand: () => { setCommandQuery(''); setCommandOpen(true); }, checkConnection };
   const commandItems = NAVIGATION.filter(item => (item.label + ' ' + item.id).toLowerCase().includes(commandQuery.toLowerCase()));
   return <>
