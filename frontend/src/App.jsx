@@ -140,13 +140,13 @@ export default function App() {
   };
   const upload = file => {
     if (demo) return notify('Sign in to extract a resume. You can edit the example text in this preview.');
-    if (!/\.(pdf|docx|txt)$/i.test(file.name)) return notify('Choose a PDF, DOCX, or TXT file.', 'error');
+    if (!/\.(pdf|docx|txt|png|jpe?g|webp)$/i.test(file.name)) return notify('Choose a PDF, DOCX, TXT, PNG, JPEG, or WebP file.', 'error');
     if (file.size > 5 * 1024 * 1024) return notify('This file is a little large. Please choose one under 5 MB.', 'error');
     perform('upload', async () => {
       const body = new FormData(); body.append('file', file);
-      const data = await request('/resume/extract', { method: 'POST', token, body, timeout: 60000 });
+      const data = await request('/resume/extract', { method: 'POST', token, body, timeout: 120000 });
       if (!data.text?.trim()) throw new Error('We could not find readable text in this document. Try pasting the text instead.');
-      setResume(data.text.slice(0, 50000)); setResult(null); notify('Your resume is ready. Take a moment to review the extracted text.');
+      setResume(data.text.slice(0, 50000)); setResult(null); notify(data.method === 'ocr' ? 'OCR completed. Review the extracted text for scanning errors.' : 'Your resume is ready. Take a moment to review the extracted text.');
     });
   };
   const analyze = () => {

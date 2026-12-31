@@ -57,6 +57,27 @@ flowchart TD
 - **Interview practice** — Answer role-specific questions and review feedback.
 - **Career coach** — Ask questions using your resume and target role as context.
 
+## CareerPilot AI 2.0 upgrade
+
+- **Document intelligence:** accepts PDF, DOCX, TXT, PNG, JPEG and WebP. Scanned PDF pages and images use local English Tesseract OCR; digital pages use embedded text. Review OCR results before analysis. Uploads are limited to 5 MB, PDFs to 12 pages and extracted text to 50,000 characters.
+- **Advanced hybrid RAG:** word-aware chunking, Chroma vector search, per-user BM25 indices, reciprocal rank fusion, and cross-encoder reranking. Retrieved results are filtered by owner before use, including during fallback. Existing indexed chunks remain readable; re-index a document to apply new chunk boundaries.
+- **Grounded coaching:** numbered retrieved passages and source excerpts appear in chat. The existing evidence-overlap indicator remains a lexical heuristic, not a guarantee of factual accuracy.
+- **Resilient agent workflow:** validates the seven-day plan schema and explicitly identifies a deterministic template fallback when the LLM is unavailable or returns invalid output.
+- **Evaluation:** the offline tests exercise real local OCR when installed, concurrent DOCX uploads, limits, fusion, tenant visibility, schema validation, and labeled Recall@k / reciprocal rank metrics. They do not measure live embedding quality or guarantee hallucination prevention.
+
+### OCR setup and offline checks
+
+The Docker backend installs Tesseract and English language data. For local Windows setup, install Tesseract OCR and put its installation directory on PATH; confirm with `tesseract --version`. Installing Tesseract is optional for digital documents, but required for scanned PDFs and images. No external OCR service or paid key is needed.
+
+From `backend/`, after installing `requirements.txt`:
+
+```bash
+python -m unittest discover -s tests -p test_upgrade.py -v
+python -m pytest tests
+```
+
+The full AI application still requires configured Ollama, Chroma, and embedding/reranker models. The Vercel preview does not automatically host these Python services.
+
 ## Tech Stack
 
 React · Vite · FastAPI · SQLite · Ollama · LangChain · LangGraph · ChromaDB · BM25
