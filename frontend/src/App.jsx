@@ -15,6 +15,8 @@ export default function App() {
   const [active, setActive] = useState(() => readRoute() || 'overview');
   const [online, setOnline] = useState(null);
   const [aiOnline, setAiOnline] = useState(null);
+  const [documentMode,setDocumentMode] = useState(null);
+  const [cloudProvider,setCloudProvider] = useState(null);
   const [dashboard, setDashboard] = useState(null);
   const [resume, setResume] = useState(() => readRoute() && !storageGet('cp_token') ? SAMPLE_RESUME : '');
   const [job, setJob] = useState(() => readRoute() && !storageGet('cp_token') ? SAMPLE_JOB : '');
@@ -80,6 +82,8 @@ export default function App() {
       const reachable = data.status === 'ok';
       setOnline(reachable && data.capabilities?.auth !== false);
       setAiOnline(reachable && data.capabilities?.ai !== false);
+      setDocumentMode(data.capabilities?.document_mode || null);
+      setCloudProvider(data.capabilities?.provider || null);
     } catch { setOnline(false); setAiOnline(false); }
   }, []);
   useEffect(() => {
@@ -148,8 +152,9 @@ export default function App() {
     if (!/\.(pdf|docx|txt|png|jpe?g|webp)$/i.test(file.name)) return notify('Choose a PDF, DOCX, TXT, PNG, JPEG, or WebP file.', 'error');
     if (file.size > 5 * 1024 * 1024) return notify('This file is a little large. Please choose one under 5 MB.', 'error');
     perform('upload', async () => {
-      const body = new FormData(); body.append('file', file);
-      const data = await request('/resume/extract', { method: 'POST', token, body, timeout: 120000 });
+      let data;
+      if(documentMode==='browser') { const {extractLocalDocument}=await import('./lib/document'); data=await extractLocalDocument(file); }
+      else { const body = new FormData(); body.append('file', file); data=await request('/resume/extract', { method: 'POST', token, body, timeout: 120000 }); }
       if (!data.text?.trim()) throw new Error('We could not find readable text in this document. Try pasting the text instead.');
       setResume(data.text.slice(0, 50000)); setResult(null); notify(data.method === 'ocr' ? 'OCR completed. Review the extracted text for scanning errors.' : 'Your resume is ready. Take a moment to review the extracted text.');
     });
@@ -190,7 +195,7 @@ export default function App() {
       } catch (error) { setQuery(value); throw error; }
     });
   };
-  const model = { active, demo, email, online, aiOnline, dashboard: demo ? DEMO_DASHBOARD : dashboard, resume, job, result, difficulty, session, question, questionNumber, answer, feedback, messages, query, pending };
+  const model = { active, demo, email, online, aiOnline, cloudProvider, dashboard: demo ? DEMO_DASHBOARD : dashboard, resume, job, result, difficulty, session, question, questionNumber, answer, feedback, messages, query, pending };
   const actions = { navigate, home, openAuth, logout, setResume, setJob, loadExample, upload, analyze, setDifficulty, startInterview, answerInterview, setAnswer, endInterview: () => { setSession(null); setAnswer(''); notify('Session ended. Every bit of practice counts.'); }, ask, setQuery, clearChat: () => { setMessages([]); setQuery(''); }, openCommand: () => { setCommandQuery(''); setCommandOpen(true); }, checkConnection };
   const commandItems = NAVIGATION.filter(item => (item.label + ' ' + item.id).toLowerCase().includes(commandQuery.toLowerCase()));
   return <>

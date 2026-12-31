@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import { getDatabase } from './database.js';
+import { createCloudAI, CloudError } from './cloud-ai.js';
 
 const WINDOW_MS = 15 * 60 * 1000;
 const AI_ROUTES = new Set(['/analysis', '/resume/extract', '/interview/start', '/interview/answer', '/chat', '/knowledge/add', '/requirements']);
@@ -39,6 +40,20 @@ async function readBody(req) {
   return { email, password };
 }
 
+async function readCloudBody(req) {
+  if (!String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json')) throw new HttpError(415,'Submit text as JSON.');
+  let body=req.body;
+  if(body===undefined){
+    const parts=[];let size=0;
+    for await(const chunk of req){size+=Buffer.byteLength(chunk);if(size>250000)throw new HttpError(413,'Input is too large.');parts.push(Buffer.from(chunk));}
+    body=Buffer.concat(parts).toString('utf8');
+  }
+  if(Buffer.isBuffer(body))body=body.toString('utf8');
+  if(typeof body==='string'){if(Buffer.byteLength(body)>250000)throw new HttpError(413,'Input is too large.');try{body=JSON.parse(body);}catch{throw new HttpError(400,'Invalid JSON.');}}
+  if(!body||typeof body!=='object'||Array.isArray(body)||Buffer.byteLength(JSON.stringify(body))>250000)throw new HttpError(400,'Invalid or oversized request.');
+  return body;
+}
+
 function routePath(req) {
   const url = new URL(req.url || '/', 'http://localhost');
   // Vercel rewrites /api/* to this function. Local tests use the original path.
@@ -54,7 +69,7 @@ function json(res, status, payload) {
   res.end(JSON.stringify(payload));
 }
 
-export function createAuthHandler({ getStore = getDatabase, getSecret = () => process.env.SECRET_KEY, now = () => Date.now(), attemptLimit = 20 } = {}) {
+export function createAuthHandler({ getStore = getDatabase, getSecret = () => process.env.SECRET_KEY, now = () => Date.now(), attemptLimit = 20, cloud = createCloudAI() } = {}) {
   return async function handleRequest(req, res) {
     const path = routePath(req);
     const accountRoute = path === '/auth/register' || path === '/auth/login';
@@ -71,7 +86,8 @@ export function createAuthHandler({ getStore = getDatabase, getSecret = () => pr
       const store = getStore();
       if (path === '/health') {
         await store.health();
-        return json(res, 200, { status: 'ok', service: 'careerpilot-accounts', capabilities: { auth: true, ai: false } });
+        const ai = await cloud.ready();
+        return json(res, 200, { status: 'ok', service: 'careerpilot-cloud', capabilities: { auth: true, ai, document_mode: 'browser', provider: 'groq', retrieval_mode: 'hosted_lexical_fusion' } });
       }
       if (accountRoute) {
         const address = req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
@@ -108,9 +124,22 @@ export function createAuthHandler({ getStore = getDatabase, getSecret = () => pr
       const user = await store.findUserById(subject);
       if (!user) throw new HttpError(401, 'Your account could not be found. Please sign in again.');
       if (path === '/dashboard') return json(res, 200, await store.dashboard(user.id));
-      return json(res, 503, { detail: 'This tool needs the AI service to be connected. You can still explore the preview from the home page.' });
+      const modelRoute = ['/analysis','/chat','/interview/start','/interview/answer'].includes(path);
+      if (modelRoute && !(await cloud.ready())) throw new HttpError(503, 'Cloud AI is not configured or the selected model is unavailable.');
+      const windowStart = Math.floor(now() / WINDOW_MS) * WINDOW_MS;
+      // Per-account and shared project throttling guard the free provider quota.
+      const scope = modelRoute ? 'model' : 'documents';
+      const attemptKey = createHmac('sha256',key).update('cloud:'+scope+':'+String(subject)).digest('hex');
+      if (await store.consumeAttempt(attemptKey,windowStart) > (modelRoute?8:20)) throw new HttpError(429,'Request limit reached. Please wait a few minutes.');
+      if (modelRoute) {
+        const globalKey=createHmac('sha256',key).update('cloud:project:model').digest('hex');
+        if(await store.consumeAttempt(globalKey,windowStart)>30)throw new HttpError(429,'The shared model limit has been reached. Please try again later.');
+      }
+      const body = req.method==='POST' ? await readCloudBody(req) : {};
+      const query = Object.fromEntries(new URL(req.url||'/','http://localhost').searchParams);
+      return json(res,200,await cloud.handle(path,{body,query,store,user}));
     } catch (error) {
-      if (error instanceof HttpError) return json(res, error.status, { detail: error.message });
+      if (error instanceof HttpError || error instanceof CloudError) return json(res, error.status, { detail: error.message });
       // Never return database connection strings or credentials to the browser.
       console.error('Account request failed:', error.code || error.name || 'Error');
       return json(res, 503, { detail: 'The account service is temporarily unavailable. Please try again later.' });

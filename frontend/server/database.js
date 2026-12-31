@@ -19,6 +19,12 @@ const schema = [
     history_json TEXT NOT NULL DEFAULT '[]', total_score DOUBLE PRECISION NOT NULL DEFAULT 0,
     turns INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT NOW()
   )`,
+  `CREATE TABLE IF NOT EXISTS career_knowledge (
+    id BIGSERIAL PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id),
+    source TEXT NOT NULL, fingerprint TEXT NOT NULL, chunk INTEGER NOT NULL, body TEXT NOT NULL,
+    UNIQUE (user_id,fingerprint,chunk)
+  )`,
+  `CREATE INDEX IF NOT EXISTS career_knowledge_owner ON career_knowledge(user_id,id)`,
   `CREATE TABLE IF NOT EXISTS events (
     id SERIAL PRIMARY KEY, user_id INTEGER REFERENCES users(id), event_type VARCHAR(80) NOT NULL,
     latency_ms DOUBLE PRECISION NOT NULL DEFAULT 0, detail_json TEXT NOT NULL DEFAULT '{}',
@@ -75,6 +81,54 @@ export function getDatabase() {
         ON CONFLICT (email) DO NOTHING RETURNING id, email
       `;
       return rows[0] || null;
+    },
+    async getKnowledge(userId) {
+      await ready();
+      return await sql`SELECT source,body AS text FROM career_knowledge WHERE user_id = ${userId} ORDER BY id DESC LIMIT 120`;
+    },
+    async saveKnowledge(userId,source,fingerprint,passages) {
+      await ready();
+      const rows=passages.map((text,index)=>({chunk:index+1,body:text}));
+      await sql`INSERT INTO career_knowledge(user_id,source,fingerprint,chunk,body)
+        SELECT ${userId}, ${source}, ${fingerprint}, r.chunk,r.body
+        FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS r(chunk integer,body text)
+        ON CONFLICT (user_id,fingerprint,chunk) DO NOTHING`;
+      return rows.length;
+    },
+    async saveAnalysis(userId,resume,job,result,score,latency) {
+      await ready();
+      const rows=await sql`WITH inserted AS (
+        INSERT INTO analyses(user_id,resume_text,job_text,result_json,ats_score)
+        VALUES (${userId},${resume},${job},${JSON.stringify(result)},${score}) RETURNING id
+      ), logged AS (
+        INSERT INTO events(user_id,event_type,latency_ms,detail_json)
+        SELECT ${userId},'analysis',${latency},json_build_object('analysis_id',id)::text FROM inserted
+      ) SELECT id FROM inserted`;
+      return Number(rows[0].id);
+    },
+    async saveInterview(userId,resume,job,difficulty,question) {
+      await ready();
+      const rows=await sql`INSERT INTO interview_sessions(user_id,resume_text,job_text,difficulty,history_json)
+        VALUES(${userId},${resume},${job},${difficulty},${JSON.stringify([{role:'interviewer',question}])})
+        RETURNING id`;
+      return Number(rows[0].id);
+    },
+    async getInterview(userId,id) {
+      await ready();
+      const rows=await sql`SELECT * FROM interview_sessions WHERE user_id=${userId} AND id=${id}`;
+      return rows[0]||null;
+    },
+    async updateInterview(userId,id,turns,history,score,latency) {
+      await ready();
+      const rows=await sql`WITH updated AS (
+        UPDATE interview_sessions SET history_json=${JSON.stringify(history)},
+          total_score=(total_score*turns+${score})/(turns+1),turns=turns+1
+        WHERE id=${id} AND user_id=${userId} AND turns=${turns} RETURNING id,total_score
+      ), logged AS (
+        INSERT INTO events(user_id,event_type,latency_ms,detail_json)
+        SELECT ${userId},'interview_evaluation',${latency},json_build_object('session_id',id,'score',${score}::int)::text FROM updated
+      ) SELECT total_score FROM updated`;
+      return rows.length ? Number(rows[0].total_score) : null;
     },
     async dashboard(userId) {
       await ready();

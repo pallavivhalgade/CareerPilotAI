@@ -76,13 +76,15 @@ python -m unittest discover -s tests -p test_upgrade.py -v
 python -m pytest tests
 ```
 
-The full AI application still requires configured Ollama, Chroma, and embedding/reranker models. The Vercel preview does not automatically host these Python services.
+### Hosted AI and local neural RAG
 
-For deployment verification, the Python `/health` route reports database, retrieval, OCR, and Ollama model readiness independently. The Vercel account-only API correctly reports `auth: true, ai: false`; the workspace shows this distinction instead of claiming the AI server is connected.
+The Vercel deployment now supports real Groq responses with Neon-backed user accounts, knowledge passages, resume analyses and interview sessions. The hosted path extracts TXT, DOCX, PDF and scanned documents in the browser with PDF.js and Tesseract.js; only submitted text is sent to the API. Resume analysis, interview scoring and career chat use the configured Groq model. The hosted RAG path uses BM25 and TF-IDF cosine rank fusion with numbered excerpts; it is **lexical**, not the neural embedding/cross-encoder retrieval available in the full Python stack. Grounding scores are heuristic.
 
-The API integration test uses an isolated temporary SQLite database, real Chroma and BM25 retrieval, and deterministic model doubles. It checks registration, login, upload, indexing, tenant isolation, resume analysis, interview scoring, and dashboard persistence. It is not a live model-quality test.
+Set `GROQ_API_KEY` as a sensitive server-only Vercel variable for Preview and Production (never `VITE_*`); optionally set `GROQ_MODEL` (default `openai/gpt-oss-20b`). Redeploy after changing environment variables. The database must have `DATABASE_URL` and a strong `SECRET_KEY`. The `/api/health` route checks database reachability and whether the configured Groq model appears in the provider's model list. A successful actual chat or analysis request is still required to prove inference; missing keys and provider failures are reported explicitly. Model routes require sign-in and are rate limited. User-submitted text may be sent to Groq for inference.
 
-The existing full AI stack requires an always-on or on-demand container host with adequate model RAM, a persistent Chroma volume, access to Ollama, and HTTPS. The full Torch/Chroma/OCR stack is not a small Vercel Function. To connect an authorized remote backend, configure `VITE_API_URL` in the frontend project, strong server-side `SECRET_KEY`, a compatible persistent backend database, allowed frontend CORS origins, and `OLLAMA_BASE_URL`. Verify the backend's `/health` reports `capabilities.ai: true` before promotion. Do not expose Ollama directly to the public internet.
+The Python backend remains the full local option for neural hybrid retrieval, cross-encoder reranking, Ollama and Chroma. To use it on a separate authorized host, set `VITE_API_URL`, server-side `SECRET_KEY`, allowed frontend CORS origins, `OLLAMA_BASE_URL` and persistent database/Chroma storage. Do not expose Ollama directly.
+
+Local verification: `npm run test:auth`, `npm run test:cloud`, and `npm test` (Playwright). The cloud workflow tests use deterministic model doubles. The browser OCR test uses an actual scanned-image fixture and verifies no file upload to the backend. These tests do not establish live model quality.
 
 
 ## Tech Stack
@@ -122,7 +124,7 @@ Configuration examples: [backend](backend/.env.example) · [frontend](frontend/.
 
 The frontend is hosted on **Vercel**. Use `frontend` as the root directory, `npm run build` as the build command, and `dist` as the output directory.
 
-Hosted accounts use Neon Postgres (`DATABASE_URL`) and a server-only `SECRET_KEY`. AI features still require a connected Python backend; preview mode uses sample data.
+Hosted accounts use Neon Postgres (`DATABASE_URL`) and a server-only `SECRET_KEY`. Add `GROQ_API_KEY` to enable hosted AI, or configure a separate Python API for the full local neural RAG stack. Demo mode uses sample data.
 
 ---
 
