@@ -11,31 +11,37 @@ Compare a resume with a job description, identify skill gaps, practice interview
 <a id="system-architecture"></a>
 ## 🏗️ System Architecture
 
-The repository contains separate frontend account endpoints and a Python AI backend. The React interface can show sample data; the complete AI workflow needs the configured FastAPI service, retrieval store, and Ollama model. The diagram separates these paths rather than implying that all AI services run inside a Vercel function.
+The hosted Vercel application and the separate Python backend are two supported execution paths. They share the career-assistant interface, but use different retrieval and model services. Sample-data browsing is explicitly separate from live AI inference.
 
 ```mermaid
 flowchart TD
-    U["Resume, job description and practice answers"] --> UI["React workspace"]
+    U["Resume, job description and practice answers"] --> UI["React / Vite workspace"]
     UI --> DEMO["Sample-data browsing mode"]
-    UI --> AUTH["Vercel account API"]
-    AUTH --> SQL["Configured SQL account storage"]
-    UI -. "configured API URL" .-> API["FastAPI backend"]
-    API --> GRAPH["LangGraph analysis and preparation workflow"]
-    API --> DB["SQLAlchemy application database"]
-    GRAPH --> RAG["Chroma and BM25 retrieval with reranking"]
-    RAG --> LLM["Ollama model via LangChain"]
-    LLM --> RESULT["Grounded plans and coaching responses"]
-    RESULT --> API
+    UI -->|Default hosted API| OCR["Browser document extraction: PDF.js / Tesseract.js"]
+    OCR --> HOST["Vercel API: auth, validation and rate limiting"]
+    UI --> HOST
+    HOST --> NEON[("Neon PostgreSQL: owner-scoped records")]
+    HOST --> LEX["BM25 + TF-IDF cosine rank fusion"]
+    NEON --> LEX
+    LEX --> GROQ["Groq LLM: structured plans and answers"]
+    GROQ --> UI
+    UI -. "VITE_API_URL for local service" .-> API["FastAPI: document parsing and auth"]
+    API --> SQL[("Application database")]
+    API --> GRAPH["LangGraph: ATS, gaps, evidence, plan, validation"]
+    GRAPH --> RAG["Chroma embeddings + per-user BM25"]
+    RAG --> FUSE["Reciprocal rank fusion + cross-encoder"]
+    FUSE --> OLLAMA["Ollama via LangChain"]
+    OLLAMA --> GRAPH
+    GRAPH --> API
     API --> UI
     class U entry
-    class UI,API,GRAPH,RAG process
-    class AUTH,SQL,DB,LLM system
-    class DEMO,RESULT output
+    class UI,OCR,HOST,LEX,API,GRAPH,RAG,FUSE process
+    class SQL,NEON,GROQ,OLLAMA system
+    class DEMO output
     classDef entry fill:#EAF2FF,stroke:#5275AD,color:#1E3556
     classDef process fill:#F0EBFA,stroke:#8870B2,color:#3B2856
     classDef system fill:#FFF2DA,stroke:#AA8440,color:#51401E
     classDef output fill:#E3F4EC,stroke:#4C8A72,color:#234C3B
-    classDef pending fill:#F8E9E7,stroke:#AD706A,color:#653C37,stroke-dasharray:5 5
 ```
 
 <details>
@@ -43,11 +49,14 @@ flowchart TD
 
 | Stage | Source |
 | --- | --- |
-| Frontend API configuration | [frontend/src/lib/api.js](frontend/src/lib/api.js) |
-| Account API | [frontend/server/auth.js](frontend/server/auth.js) |
-| AI endpoints | [backend/app/routers/core.py](backend/app/routers/core.py) |
-| Agent workflow | [backend/app/services/agents.py](backend/app/services/agents.py) |
-| Retrieval implementation | [backend/app/services/rag.py](backend/app/services/rag.py) |
+| Frontend API routing | [frontend/src/lib/api.js](frontend/src/lib/api.js) |
+| Browser document extraction | [frontend/src/lib/document.js](frontend/src/lib/document.js) |
+| Hosted authentication and throttling | [frontend/server/auth.js](frontend/server/auth.js) |
+| Hosted lexical retrieval and Groq workflows | [frontend/server/cloud-ai.js](frontend/server/cloud-ai.js) |
+| Hosted owner-scoped storage | [frontend/server/database.js](frontend/server/database.js) |
+| Local AI endpoints | [backend/app/routers/core.py](backend/app/routers/core.py) |
+| Local agent workflow | [backend/app/services/agents.py](backend/app/services/agents.py) |
+| Local hybrid retrieval | [backend/app/services/rag.py](backend/app/services/rag.py) · [fusion helpers](backend/app/services/retrieval.py) |
 | Local model integration | [backend/app/services/llm.py](backend/app/services/llm.py) |
 
 </details>
@@ -66,6 +75,12 @@ flowchart TD
 - **Grounded coaching:** numbered retrieved passages and source excerpts appear in chat. The existing evidence-overlap indicator remains a lexical heuristic, not a guarantee of factual accuracy.
 - **Resilient agent workflow:** validates the seven-day plan schema and explicitly identifies a deterministic template fallback when the LLM is unavailable or returns invalid output.
 - **Evaluation:** the offline tests exercise real local OCR when installed, concurrent DOCX uploads, limits, fusion, tenant visibility, schema validation, and labeled Recall@k / reciprocal rank metrics. They do not measure live embedding quality or guarantee hallucination prevention.
+
+### Release verification
+
+The [2.0 release PR](https://github.com/pallavivhalgade/CareerPilotAI/pull/2) was merged on 31 December 2026 and records these checks: 18 backend tests, 8 hosted auth tests, 4 cloud workflow tests, 16 browser workspace tests and an actual scanned-image OCR check passed. Four neural retrieval/reranking samples passed. The release report also records live Groq/Neon preview and production smoke tests covering sign-in, ingestion, source-grounded chat, planning, interviews, persistence and cross-user denial.
+
+These are recorded release checks, not fresh test results from the documentation edit. The repository currently has no GitHub Actions run on main; the reported local/browser tests and deployment smoke checks are separate evidence. Model quality across real-world inputs has not been comprehensively benchmarked.
 
 ### OCR setup and offline checks
 
@@ -129,10 +144,6 @@ Configuration examples: [backend](backend/.env.example) · [frontend](frontend/.
 The frontend is hosted on **Vercel**. Use `frontend` as the root directory, `npm run build` as the build command, and `dist` as the output directory.
 
 Hosted accounts use Neon Postgres (`DATABASE_URL`) and a server-only `SECRET_KEY`. Add `GROQ_API_KEY` to enable hosted AI, or configure a separate Python API for the full local neural RAG stack. Demo mode uses sample data.
-
----
-
-Built by [Pallavi Vholgade](https://github.com/pallavivhalgade).
 
 ---
 
