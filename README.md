@@ -1,6 +1,8 @@
-# CareerPilot AI
+# CareerPilot AI 2.0
 
-A career preparation workspace for resume matching, interview practice, and personalized next steps.
+**GenAI-powered career assistant with resume intelligence, hybrid retrieval, and agent-driven preparation workflows.**
+
+Compare a resume with a job description, identify skill gaps, practice interviews, and generate personalized preparation plans. The hosted path uses Groq and Neon; the full local Python stack supports LangGraph, ChromaDB, BM25, semantic embeddings, reciprocal rank fusion and cross-encoder reranking.
 
 **[View Live Demo](https://careerpilot-ai-three-virid.vercel.app)**
 
@@ -89,7 +91,9 @@ Local verification: `npm run test:auth`, `npm run test:cloud`, and `npm test` (P
 
 ## Tech Stack
 
-React · Vite · FastAPI · SQLite · Ollama · LangChain · LangGraph · ChromaDB · BM25
+**Hosted:** React · Vite · Vercel · Neon PostgreSQL · Groq · BM25/TF-IDF · browser OCR
+
+**Full local Python stack:** FastAPI · SQLite · Ollama · LangChain · LangGraph · ChromaDB · semantic embeddings · BM25 · cross-encoder reranking · Tesseract OCR
 
 ## Project Structure
 
@@ -128,7 +132,7 @@ Hosted accounts use Neon Postgres (`DATABASE_URL`) and a server-only `SECRET_KEY
 
 ---
 
-Built by [Pallavi Vhalgade](https://github.com/pallavivhalgade).
+Built by [Pallavi Vholgade](https://github.com/pallavivhalgade).
 
 ---
 
